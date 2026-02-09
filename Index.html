@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Star-Spawn: Neural Mimicry</title>
+    <style>
+        :root { --flesh: #ff4d8d; --bg: #030305; --neon: #00ffcc; --ui: #161823; --gold: #ffcc00; --danger: #ff3333; }
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; touch-action: none; outline: none; }
+        body { background: var(--bg); color: #a0a0b0; font-family: -apple-system, sans-serif; margin: 0; padding: 0; display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+        #game-container { flex: 1; display: flex; flex-direction: column; width: 100%; max-width: 500px; margin: 0 auto; padding: 15px; }
+        .viewport { flex: 1; position: relative; background: radial-gradient(circle at 50% 40%, #0d0d1a 0%, #030305 100%); border-radius: 40px; border: 2px solid #252836; margin: 10px 0; overflow: hidden; }
+        canvas { width: 100%; height: 100%; display: block; }
+        .header { display: flex; justify-content: space-between; align-items: center; height: 50px; }
+        .stat-panel { background: var(--ui); padding: 12px; border-radius: 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; border: 1px solid #2a2d3e; margin-bottom: 10px; }
+        .bar-bg { height: 6px; background: #000; border-radius: 10px; overflow: hidden; margin-top: 4px; }
+        .bar-fill { height: 100%; width: 0%; transition: width 0.4s ease; }
+        .controls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding-bottom: env(safe-area-inset-bottom, 15px); }
+        .btn { background: var(--ui); border: 1px solid #2a2d3e; color: #fff; height: 60px; border-radius: 18px; font-weight: 800; font-size: 0.75rem; box-shadow: 0 4px 0 #000; }
+        .btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #000; }
+        #log { font-size: 0.7rem; color: var(--neon); text-align: center; height: 35px; display: flex; align-items: center; justify-content: center; font-weight: bold; text-transform: uppercase; }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div class="header">
+        <div><b id="alien-name" style="color:white">XENO_UNIT</b><br><small id="stage-label" style="color:var(--neon)">SPORE</small></div>
+        <div style="font-weight:800; color:var(--gold)">🧬 <span id="dna-val">0</span></div>
+    </div>
+    <div class="viewport" id="tank"><canvas id="bioCanvas"></canvas></div>
+    <div id="log">LINKING NEURAL PATHWAYS...</div>
+    <div class="stat-panel">
+        <div><small>EVOLUTION</small><div class="bar-bg"><div id="g-fill" class="bar-fill" style="background:var(--neon)"></div></div></div>
+        <div><small>MIMICRY</small><div class="bar-bg"><div id="h-fill" class="bar-fill" style="background:var(--gold)"></div></div></div>
+    </div>
+    <div class="controls">
+        <button class="btn" onclick="act('feed')">FEED</button>
+        <button class="btn" onclick="act('clean')">SCRUB</button>
+        <button class="btn" onclick="act('zap')">ZAP</button>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('bioCanvas');
+    const ctx = canvas.getContext('2d');
+    const tank = document.getElementById('tank');
+    
+    let state = JSON.parse(localStorage.getItem('ss_mimicry_v1')) || {
+        x: 150, y: 150, vx: 0, vy: 0, 
+        xp: 0, dna: 0, level: 1, 
+        mimicry: 0, stress: 0
+    };
+
+    let pellets = [];
+    let touchPos = null;
+
+    function resize() {
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = tank.clientWidth * dpr;
+        canvas.height = tank.clientHeight * dpr;
+        ctx.scale(dpr, dpr);
+    }
+    window.addEventListener('resize', resize); resize();
+
+    tank.addEventListener('pointerdown', e => { touchPos = getPos(e); });
+    tank.addEventListener('pointermove', e => { if(touchPos) touchPos = getPos(e); });
+    window.addEventListener('pointerup', () => { touchPos = null; });
+
+    function getPos(e) {
+        const rect = canvas.getBoundingClientRect();
+        return { x: (e.touches ? e.touches[0].clientX : e.clientX) - rect.left, y: (e.touches ? e.touches[0].clientY : e.clientY) - rect.top };
+    }
+
+    function draw() {
+        const w = canvas.width / (window.devicePixelRatio || 1);
+        const h = canvas.height / (window.devicePixelRatio || 1);
+        ctx.clearRect(0, 0, w, h);
+        const t = Date.now() * 0.002;
+
+        // Feeding AI
+        pellets.forEach((p, i) => {
+            let dist = Math.hypot(state.x - p.x, state.y - p.y);
+            if (dist < 100) { p.vx += (state.x - p.x) * 0.05; p.vy += (state.y - p.y) * 0.05; }
+            p.x += (p.vx *= 0.88); p.y += (p.vy *= 0.88) + 0.4;
+            ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, 6.28); ctx.fill();
+            if (dist < 30) { pellets.splice(i, 1); state.xp += 10; state.dna += 1; }
+        });
+
+        // Neural Movement
+        let target = pellets.length > 0 ? pellets[0] : touchPos;
+        if (target) {
+            let d = Math.hypot(target.x - state.x, target.y - state.y);
+            state.vx += ((target.x - state.x) / d) * 0.5;
+            state.vy += ((target.y - state.y) / d) * 0.5;
+            if(touchPos) state.mimicry = Math.min(100, state.mimicry + 0.2);
+        } else {
+            state.vx += Math.cos(t * 0.5) * 0.1; state.vy += Math.sin(t * 0.4) * 0.1;
+            state.mimicry = Math.max(0, state.mimicry - 0.1);
+        }
+        state.vx *= 0.94; state.vy *= 0.94;
+        state.x += state.vx; state.y += state.vy;
+
+        // Bounce
+        if (state.x < 50 || state.x > w - 50) state.vx *= -1;
+        if (state.y < 60 || state.y > h - 60) state.vy *= -1;
+
+        renderEntity(state.x, state.y, state.level, t, target);
+        requestAnimationFrame(draw);
+    }
+
+    function renderEntity(x, y, lvl, t, target) {
+        ctx.save();
+        ctx.translate(x, y);
+        
+        let hue = state.stress > 20 ? 0 : (200 + lvl);
+        ctx.fillStyle = `hsl(${hue}, 80%, 50%)`;
+        ctx.shadowBlur = 25 + (state.mimicry / 4);
+        ctx.shadowColor = ctx.fillStyle;
+
+        if (lvl < 7) {
+            ctx.beginPath();
+            for(let i=0; i<6.28; i+=0.4) {
+                let r = 30 + Math.sin(t*5 + i*3)*5;
+                ctx.lineTo(Math.cos(i)*r, Math.sin(i)*r);
+            }
+            ctx.fill();
+        } else {
+            ctx.rotate(state.vx * 0.05);
+            // Torso
+            ctx.beginPath();
+            ctx.moveTo(-15, 30); ctx.quadraticCurveTo(0, -40, 15, 30); ctx.quadraticCurveTo(0, 50, -15, 30);
+            ctx.fill();
+            // Pulse Core
+            ctx.fillStyle = `hsla(${hue}, 100%, 80%, ${0.3 + Math.sin(t*10)*0.2})`;
+            ctx.beginPath(); ctx.arc(0, 0, 10, 0, 6.28); ctx.fill();
+
+            // Head
+            ctx.fillStyle = `hsl(${hue}, 80%, 50%)`;
+            let headY = -45 + Math.sin(t*3)*2;
+            ctx.ellipse(0, headY, 18, 24, 0, 0, 6.28); ctx.fill();
+
+            // Mimic Arms
+            [1, -1].forEach(s => {
+                ctx.save();
+                ctx.strokeStyle = ctx.fillStyle;
+                ctx.lineWidth = 7; ctx.lineCap = "round";
+                ctx.beginPath();
+                ctx.moveTo(s * 12, -20);
+                
+                let rx = s * 45, ry = 15;
+                if (target) {
+                    rx = (target.x - x) * 0.8;
+                    ry = (target.y - y) * 0.8 + (Math.sin(t*5 + s)*10);
+                }
+                ctx.quadraticCurveTo(s * 60, Math.sin(t*4)*10, rx, ry);
+                ctx.stroke();
+                // Hands
+                ctx.beginPath(); ctx.arc(rx, ry, 4, 0, 6.28); ctx.fill();
+                ctx.restore();
+            });
+
+            // Eyes
+            ctx.fillStyle = "white";
+            let blink = Math.sin(t * 0.5) < 0.9 ? 1 : 0.1;
+            ctx.beginPath(); ctx.ellipse(-8, headY - 2, 5, 10 * blink, 0.3, 0, 6.28); ctx.fill();
+            ctx.beginPath(); ctx.ellipse(8, headY - 2, 5, 10 * blink, -0.3, 0, 6.28); ctx.fill();
+        }
+        ctx.restore();
+        if(state.stress > 0) state.stress--;
+    }
+
+    function act(type) {
+        if (type === 'feed') pellets.push({x: Math.random()*canvas.width/2, y: 0, vx: 0, vy: 3});
+        if (type === 'clean') { state.mimicry = Math.min(100, state.mimicry + 20); }
+        if (type === 'zap') { state.xp += 20; state.stress = 100; state.vx += (Math.random()-0.5)*40; }
+        
+        if (state.xp >= 100) { state.level++; state.xp = 0; }
+        updateUI();
+    }
+
+    function updateUI() {
+        document.getElementById('dna-val').innerText = Math.floor(state.dna);
+        document.getElementById('g-fill').style.width = state.xp + "%";
+        document.getElementById('h-fill').style.width = state.mimicry + "%";
+        document.getElementById('stage-label').innerText = state.level < 7 ? "AMORPHOUS SPORE" : "SAPIENT MIMIC";
+        if(state.mimicry > 80) document.getElementById('log').innerText = "NEURAL SYNC: OPTIMAL";
+        else if(state.level >= 7) document.getElementById('log').innerText = "OBSERVING HOST BEHAVIOR";
+        localStorage.setItem('ss_mimicry_v1', JSON.stringify(state));
+    }
+
+    setInterval(() => {
+        state.dna += (0.05 * state.level);
+        updateUI();
+    }, 1000);
+
+    updateUI(); draw();
+</script>
+</body>
+</html>
